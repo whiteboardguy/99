@@ -231,6 +231,7 @@ No description.
 | `opencode_agent` | `string \| nil` | - |
 | `opencode_no_session_persistence` | `boolean \| nil` | - |
 | `pi_thinking` | `string \| nil` | - |
+| `pi_no_session_persistence` | `boolean \| nil` | - |
 | `display_errors` | `boolean \| nil` | - |
 | `completion` | `_99.Completion \| nil` | - |
 | `tmp_dir` | `string \| nil` | - |
@@ -265,7 +266,13 @@ sessions are deleted after each request; on v1 this uses
 captured session id
 
 #### pi_thinking
-pi thinking level: off, minimal, low, medium, high, xhigh, max (default "max")
+pi thinking level: off, minimal, low, medium, high, xhigh, max
+(default: pi's settings.json defaultThinkingLevel, else "max")
+
+#### pi_no_session_persistence
+when true (default), pi runs
+with --no-session and leaves no session files behind; set false to keep
+sessions for later inspection
 
 #### display_errors
 when true, request failures render as a compact float instead of a notification
@@ -474,7 +481,7 @@ Referenced content is automatically resolved and injected into the AI context. R
 | `CursorAgentProvider` | `cursor-agent` | `sonnet-4.5` |
 | `KiroProvider` | `kiro-cli` | `claude-sonnet-4.5` |
 | `GeminiCLIProvider` | `gemini` | `auto` |
-| `PiProvider` | `pi` | `inclusionai/ling-3.0-flash-fin:free` |
+| `PiProvider` | `pi` | resolved from pi's settings (`defaultProvider`/`defaultModel`), the first `models.json` model, or pi's own default |
 
 ```lua
 _99.setup({

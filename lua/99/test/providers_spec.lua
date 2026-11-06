@@ -416,6 +416,42 @@ opencode/claude-sonnet-4-5 - duplicate
       }, cmd)
     end)
 
+    it("omits --model so pi can choose its own default", function()
+      local request = { model = "" }
+      local cmd =
+        Providers.PiProvider._build_command(nil, "test query", request)
+      eq({
+        "pi",
+        "--no-session",
+        "--mode",
+        "json",
+        "--thinking",
+        "max",
+        "-p",
+        "test query",
+      }, cmd)
+    end)
+
+    it("keeps sessions when pi_no_session_persistence is false", function()
+      local request = {
+        model = "inclusionai/ling-3.0-flash-fin:free",
+        _99 = { pi_thinking = "low", pi_no_session_persistence = false },
+      }
+      local cmd =
+        Providers.PiProvider._build_command(nil, "test query", request)
+      eq({
+        "pi",
+        "--mode",
+        "json",
+        "--thinking",
+        "low",
+        "--model",
+        "inclusionai/ling-3.0-flash-fin:free",
+        "-p",
+        "test query",
+      }, cmd)
+    end)
+
     it("uses pi_thinking from state when set", function()
       local request = {
         model = "inclusionai/ling-3.0-flash-fin:free",
@@ -441,11 +477,59 @@ opencode/claude-sonnet-4-5 - duplicate
       eq("PiProvider", Providers.PiProvider._get_provider_name())
     end)
 
-    it("has correct default model", function()
-      eq(
-        "inclusionai/ling-3.0-flash-fin:free",
-        Providers.PiProvider._get_default_model()
-      )
+    it("reads the default model from pi settings", function()
+      local dir = vim.fn.tempname()
+      vim.fn.mkdir(dir, "p")
+      vim.fn.writefile({
+        vim.json.encode({
+          defaultProvider = "openrouter-custom",
+          defaultModel = "deepseek/deepseek-v4.1-flash-1017",
+        }),
+      }, dir .. "/settings.json")
+
+      Providers.PiProvider._agent_dir_override = dir
+      local ok, model =
+        pcall(Providers.PiProvider._get_default_model, Providers.PiProvider)
+      Providers.PiProvider._agent_dir_override = nil
+      vim.fn.delete(dir, "rf")
+
+      assert.is_true(ok)
+      eq("openrouter-custom/deepseek/deepseek-v4.1-flash-1017", model)
+    end)
+
+    it("falls back to the first model in models.json", function()
+      local dir = vim.fn.tempname()
+      vim.fn.mkdir(dir, "p")
+      vim.fn.writefile({
+        vim.json.encode({
+          providers = {
+            acme = { models = { { id = "big/model" } } },
+          },
+        }),
+      }, dir .. "/models.json")
+
+      Providers.PiProvider._agent_dir_override = dir
+      local ok, model =
+        pcall(Providers.PiProvider._get_default_model, Providers.PiProvider)
+      Providers.PiProvider._agent_dir_override = nil
+      vim.fn.delete(dir, "rf")
+
+      assert.is_true(ok)
+      eq("acme/big/model", model)
+    end)
+
+    it("returns an empty model when pi has no default configured", function()
+      local dir = vim.fn.tempname()
+      vim.fn.mkdir(dir, "p")
+
+      Providers.PiProvider._agent_dir_override = dir
+      local ok, model =
+        pcall(Providers.PiProvider._get_default_model, Providers.PiProvider)
+      Providers.PiProvider._agent_dir_override = nil
+      vim.fn.delete(dir, "rf")
+
+      assert.is_true(ok)
+      eq("", model)
     end)
 
     describe("fetch_models", function()
@@ -482,8 +566,8 @@ opencode/claude-sonnet-4-5 - duplicate
 
         eq(nil, actual_err)
         eq({
-          "inclusionai/ling-3.0-flash-fin:free",
-          "anthropic/claude-sonnet-latest",
+          "openrouter/inclusionai/ling-3.0-flash-fin:free",
+          "openrouter/anthropic/claude-sonnet-latest",
         }, actual_models)
       end)
 
@@ -579,6 +663,95 @@ opencode/claude-sonnet-4-5 - duplicate
       it("returns nil for empty or nil stdout", function()
         eq(nil, Providers.PiProvider._extract_response(nil, ""))
         eq(nil, Providers.PiProvider._extract_response(nil, nil))
+      end)
+    end)
+
+    describe("_extract_error", function()
+      local function extract(stdout, stderr)
+        if type(stdout) == "table" then
+          stdout = table.concat(stdout, "\n")
+        end
+        return Providers.PiProvider._extract_error(nil, stdout, stderr)
+      end
+
+      it("returns errorMessage for a failed assistant turn", function()
+        eq(
+          "rate limited",
+          extract({
+            '{"type":"message_end","message":{"role":"assistant",'
+              .. '"stopReason":"error","errorMessage":"rate limited"}}',
+          })
+        )
+      end)
+
+      it("returns an abort message for an aborted turn", function()
+        eq(
+          "pi request was aborted",
+          extract({
+            '{"type":"message_end","message":{"role":"assistant",'
+              .. '"stopReason":"aborted"}}',
+          })
+        )
+      end)
+
+      it("treats a length stop as a failure", function()
+        eq(
+          "pi response hit the output token limit (stopReason: length)",
+          extract({
+            '{"type":"message_end","message":{"role":"assistant",'
+              .. '"stopReason":"length"}}',
+          })
+        )
+      end)
+
+      it("ignores an error a later successful turn recovered", function()
+        eq(
+          nil,
+          extract({
+            '{"type":"message_update","assistantMessageEvent":'
+              .. '{"type":"error","reason":"overloaded"}}',
+            '{"type":"auto_retry_end","success":true,"attempt":2}',
+            '{"type":"message_end","message":{"role":"assistant",'
+              .. '"stopReason":"stop","content":[{"type":"text","text":"ok"}]}}',
+            '{"type":"agent_settled","aborted":false}',
+          })
+        )
+      end)
+
+      it("uses finalError after retries are exhausted", function()
+        eq(
+          "529 overloaded",
+          extract({
+            '{"type":"auto_retry_end","success":false,'
+              .. '"finalError":"529 overloaded"}',
+          })
+        )
+      end)
+
+      it("surfaces compaction failures", function()
+        eq(
+          "summary failed",
+          extract({
+            '{"type":"compaction_end","errorMessage":"summary failed"}',
+          })
+        )
+      end)
+
+      it("falls back to stderr when no events streamed", function()
+        eq(
+          'Error: Model "nope" not found.',
+          extract(nil, 'Error: Model "nope" not found.\n')
+        )
+      end)
+
+      it("ignores stderr noise on a successful run", function()
+        eq(
+          nil,
+          extract({
+            '{"type":"message_end","message":{"role":"assistant",'
+              .. '"stopReason":"stop","content":[{"type":"text","text":"ok"}]}}',
+          }, "warning: cache stale")
+        )
       end)
     end)
 
@@ -685,12 +858,71 @@ opencode/claude-sonnet-4-5 - duplicate
         )
       end)
 
+      it("renders failed tool content blocks without inspect noise", function()
+        eq(
+          "error: permission denied",
+          Providers.PiProvider._stdout_line_to_display(
+            nil,
+            '{"type":"tool_execution_end","toolCallId":"1","toolName":"bash",'
+              .. '"result":{"content":[{"type":"text","text":"permission denied"}],"details":{}},"isError":true}'
+          )
+        )
+      end)
+
       it("hides successful tool executions", function()
         eq(
           nil,
           Providers.PiProvider._stdout_line_to_display(
             nil,
             '{"type":"tool_execution_end","toolCallId":"1","toolName":"read","result":{},"isError":false}'
+          )
+        )
+      end)
+
+      it("renders automatic retries", function()
+        eq(
+          "retry 1/3: 529 overloaded",
+          Providers.PiProvider._stdout_line_to_display(
+            nil,
+            '{"type":"auto_retry_start","attempt":1,"maxAttempts":3,"delayMs":2000,"errorMessage":"529 overloaded"}'
+          )
+        )
+      end)
+
+      it("renders compaction progress", function()
+        eq(
+          "compacting: threshold",
+          Providers.PiProvider._stdout_line_to_display(
+            nil,
+            '{"type":"compaction_start","reason":"threshold"}'
+          )
+        )
+        eq(
+          "compacted",
+          Providers.PiProvider._stdout_line_to_display(
+            nil,
+            '{"type":"compaction_end","reason":"threshold","result":{}}'
+          )
+        )
+      end)
+
+      it("renders extension errors", function()
+        eq(
+          "error: boom",
+          Providers.PiProvider._stdout_line_to_display(
+            nil,
+            '{"type":"extension_error","extensionPath":"x","event":"tool_call","error":"boom"}'
+          )
+        )
+      end)
+
+      it("renders failed final messages as errors", function()
+        eq(
+          "error: nope",
+          Providers.PiProvider._stdout_line_to_display(
+            nil,
+            '{"type":"message_end","message":{"role":"assistant",'
+              .. '"stopReason":"error","errorMessage":"nope","content":[]}}'
           )
         )
       end)
@@ -812,6 +1044,50 @@ opencode/claude-sonnet-4-5 - duplicate
         eq("failed", results[1][1])
       end)
 
+      it("fails a zero-exit run with a terminal event error", function()
+        local done = false
+        local results = {}
+        vim.system = function(_, opts, cb)
+          if opts.stdout then
+            opts.stdout(
+              nil,
+              '{"type":"message_end","message":{"role":"assistant",'
+                .. '"stopReason":"error","errorMessage":"boom","content":[]}}\n'
+            )
+          end
+          cb({ code = 0, signal = 0, stdout = "", stderr = "" })
+        end
+
+        local tmp = vim.fn.tempname()
+        local logger = require("99.logger.logger"):set_id(1234)
+        logger.level = require("99.logger.level").FATAL
+        local context = {
+          logger = logger,
+          tmp_file = tmp,
+          _99 = nil,
+          is_cancelled = function()
+            return false
+          end,
+          _set_process = function() end,
+        }
+        Providers.PiProvider:make_request("q", context, {
+          on_start = function() end,
+          on_complete = function(status, res)
+            done = true
+            table.insert(results, { status, res })
+          end,
+          on_stdout = function() end,
+          on_stderr = function() end,
+        })
+        vim.wait(2000, function()
+          return done
+        end)
+
+        eq(1, #results)
+        eq("failed", results[1][1])
+        eq("boom", results[1][2])
+      end)
+
       it(
         "renders clean display lines when chunks split json events mid-line",
         function()
@@ -930,10 +1206,23 @@ opencode/claude-sonnet-4-5 - duplicate
       "uses PiProvider default model when provider specified but no model",
       function()
         local _99 = require("99")
+        local dir = vim.fn.tempname()
+        vim.fn.mkdir(dir, "p")
+        vim.fn.writefile({
+          vim.json.encode({
+            defaultProvider = "acme",
+            defaultModel = "big/model",
+          }),
+        }, dir .. "/settings.json")
 
-        _99.setup({ provider = Providers.PiProvider })
+        Providers.PiProvider._agent_dir_override = dir
+        local ok = pcall(_99.setup, { provider = Providers.PiProvider })
         local state = _99.__get_state()
-        eq("inclusionai/ling-3.0-flash-fin:free", state.model)
+        Providers.PiProvider._agent_dir_override = nil
+        vim.fn.delete(dir, "rf")
+
+        assert.is_true(ok)
+        eq("acme/big/model", state.model)
       end
     )
 
@@ -943,6 +1232,45 @@ opencode/claude-sonnet-4-5 - duplicate
       _99.setup({})
       local state = _99.__get_state()
       eq("max", state.pi_thinking)
+    end)
+
+    it("uses pi's configured default thinking level", function()
+      local _99 = require("99")
+      local dir = vim.fn.tempname()
+      vim.fn.mkdir(dir, "p")
+      vim.fn.writefile({
+        vim.json.encode({ defaultThinkingLevel = "low" }),
+      }, dir .. "/settings.json")
+
+      Providers.PiProvider._agent_dir_override = dir
+      local ok = pcall(_99.setup, { provider = Providers.PiProvider })
+      local state = _99.__get_state()
+      Providers.PiProvider._agent_dir_override = nil
+      vim.fn.delete(dir, "rf")
+
+      assert.is_true(ok)
+      eq("low", state.pi_thinking)
+    end)
+
+    it("honors an explicit pi_thinking over pi's setting", function()
+      local _99 = require("99")
+      local dir = vim.fn.tempname()
+      vim.fn.mkdir(dir, "p")
+      vim.fn.writefile({
+        vim.json.encode({ defaultThinkingLevel = "low" }),
+      }, dir .. "/settings.json")
+
+      Providers.PiProvider._agent_dir_override = dir
+      local ok = pcall(_99.setup, {
+        provider = Providers.PiProvider,
+        pi_thinking = "high",
+      })
+      local state = _99.__get_state()
+      Providers.PiProvider._agent_dir_override = nil
+      vim.fn.delete(dir, "rf")
+
+      assert.is_true(ok)
+      eq("high", state.pi_thinking)
     end)
 
     it("accepts a custom pi_thinking level", function()
@@ -1139,6 +1467,24 @@ opencode/claude-sonnet-4-5 - duplicate
     end)
   end)
 
+  describe("pi session persistence option", function()
+    it("defaults to no-session-persistence enabled", function()
+      local _99 = require("99")
+      _99.setup({})
+      local state = _99.__get_state()
+      eq(true, state.pi_no_session_persistence)
+    end)
+
+    it("can be disabled via setup option", function()
+      local _99 = require("99")
+      _99.setup({
+        pi_no_session_persistence = false,
+      })
+      local state = _99.__get_state()
+      eq(false, state.pi_no_session_persistence)
+    end)
+  end)
+
   describe("opencode session persistence option", function()
     it("defaults to no-session-persistence enabled", function()
       local _99 = require("99")
@@ -1167,6 +1513,7 @@ opencode/claude-sonnet-4-5 - duplicate
 
     after_each(function()
       Providers.PiProvider._catalog_path_override = nil
+      Providers.PiProvider._agent_dir_override = nil
       os.remove(catalog_path)
     end)
 
@@ -1288,6 +1635,43 @@ opencode/claude-sonnet-4-5 - duplicate
       })
 
       local levels, err = fetch("openrouter/z-ai/glm-5.3-flash")
+      eq(nil, err)
+      eq({ "low", "high", "max" }, levels)
+    end)
+
+    it("reads models.json when the store has no entry", function()
+      local dir = vim.fn.tempname()
+      vim.fn.mkdir(dir, "p")
+      vim.fn.writefile({
+        vim.json.encode({
+          providers = {
+            acme = {
+              models = {
+                {
+                  id = "big/model",
+                  reasoning = true,
+                  thinkingLevelMap = {
+                    off = vim.NIL,
+                    minimal = vim.NIL,
+                    low = "low",
+                    medium = vim.NIL,
+                    high = "high",
+                    xhigh = vim.NIL,
+                    max = "max",
+                  },
+                },
+              },
+            },
+          },
+        }),
+      }, dir .. "/models.json")
+
+      Providers.PiProvider._catalog_path_override = nil
+      Providers.PiProvider._agent_dir_override = dir
+      local levels, err = fetch("acme/big/model")
+      Providers.PiProvider._agent_dir_override = nil
+      vim.fn.delete(dir, "rf")
+
       eq(nil, err)
       eq({ "low", "high", "max" }, levels)
     end)

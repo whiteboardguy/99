@@ -93,6 +93,7 @@ end
 --- @field __tmp_dir string | nil
 --- @field opencode_no_session_persistence boolean
 --- @field opencode_agent string
+--- @field pi_no_session_persistence boolean
 --- @field pi_thinking string
 
 --- unanswered question -- will i need to queue messages one at a time or
@@ -111,6 +112,7 @@ end
 --- @field __tmp_dir string | nil
 --- @field opencode_no_session_persistence boolean
 --- @field opencode_agent string
+--- @field pi_no_session_persistence boolean
 --- @field pi_thinking string
 local State = {}
 State.__index = State
@@ -126,6 +128,7 @@ local function create()
     tmp_dir = nil,
     opencode_no_session_persistence = true,
     opencode_agent = "build",
+    pi_no_session_persistence = true,
     pi_thinking = "max",
   }
 end
@@ -161,6 +164,14 @@ function State.new(opts)
     )
     _99_state.opencode_no_session_persistence =
       opts.opencode_no_session_persistence
+  end
+
+  if opts.pi_no_session_persistence ~= nil then
+    assert(
+      type(opts.pi_no_session_persistence) == "boolean",
+      "opts.pi_no_session_persistence must be a boolean"
+    )
+    _99_state.pi_no_session_persistence = opts.pi_no_session_persistence
   end
 
   if opts.pi_thinking ~= nil then

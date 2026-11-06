@@ -60,7 +60,11 @@ end
 --- sessions are deleted after each request; on v1 this uses
 --- --no-session-persistence, on v2 the session is created and then removed by
 --- captured session id
---- @field pi_thinking? string pi thinking level: off, minimal, low, medium, high, xhigh, max (default "max")
+--- @field pi_thinking? string pi thinking level: off, minimal, low, medium, high, xhigh, max
+--- (default: pi's settings.json defaultThinkingLevel, else "max")
+--- @field pi_no_session_persistence? boolean when true (default), pi runs
+--- with --no-session and leaves no session files behind; set false to keep
+--- sessions for later inspection
 --- @field display_errors? boolean when true, request failures render as a compact float instead of a notification
 --- @field completion? _99.Completion
 --- @field tmp_dir? string
@@ -421,6 +425,20 @@ function _99.setup(opts)
 
   _99_state = State.new(opts)
 
+  --- a provider can expose its own configured default (pi stores
+  --- defaultThinkingLevel in settings.json).  only apply it when the user
+  --- did not pass pi_thinking explicitly.
+  if opts.pi_thinking == nil then
+    local provider = opts.provider or Providers.OpenCodeProvider
+    local thinking = nil
+    if provider._get_default_thinking then
+      thinking = provider._get_default_thinking()
+    end
+    if thinking then
+      _99_state.pi_thinking = thinking
+    end
+  end
+
   local crules = _99_state.completion.custom_rules
   for i, rule in ipairs(crules) do
     local str = expand(rule)
@@ -541,6 +559,12 @@ function _99.set_provider(provider)
   _99_state.provider_override = provider
   if provider._get_default_model then
     _99_state.model = provider._get_default_model()
+  end
+  if provider._get_default_thinking then
+    local thinking = provider._get_default_thinking()
+    if thinking then
+      _99_state.pi_thinking = thinking
+    end
   end
   return _99
 end

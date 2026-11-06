@@ -96,13 +96,24 @@ function BaseProvider._extract_response(_, stdout_text)
 end
 
 --- Extract a human-readable failure from machine output when the process
---- itself exited zero.  Providers whose protocols carry errors override it.
+--- itself exited zero, or when the protocol embeds its own terminal error.
+--- Providers whose protocols carry errors override it.  stderr is a
+--- fallback for CLIs that report startup failures there while still
+--- exiting zero (pi does this for unknown models).
 ---
 --- @param _stdout_text string
+--- @param _stderr_text? string
 --- @return string | nil
-function BaseProvider._extract_error(_, _stdout_text)
+function BaseProvider._extract_error(_, _stdout_text, _stderr_text)
   return nil
 end
+
+--- Set by providers whose protocol reports terminal failures inside stdout
+--- even on a zero exit code (pi's assistant stopReason error/aborted).
+--- Those providers must fail before a partial temp file is accepted; others
+--- keep using _extract_error only as a no-response fallback.
+--- @type boolean
+BaseProvider._error_is_terminal = false
 
 --- Turn one raw stdout line into the text shown in the status area.
 --- Providers override this to render their machine-readable output; the
@@ -254,7 +265,7 @@ function BaseProvider:make_request(query, context, observer)
             run()
             return
           end
-          local str = self:_extract_error(stdout_text)
+          local str = self:_extract_error(stdout_text, stderr_text)
           if not str then
             str = string.format(
               "process exit code: %d\nsignal: %s\nstderr:\n%s\nstdout:\n%s",
@@ -275,6 +286,26 @@ function BaseProvider:make_request(query, context, observer)
           return
         end
 
+        local stdout_text = table.concat(stdout_chunks, "\n")
+        local stderr_text = table.concat(stderr_chunks, "\n")
+        --- the process can exit zero after the protocol reported a terminal
+        --- failure (pi's assistant stopReason error/aborted).  fail before
+        --- accepting a possibly partial temp file or stdout fallback.
+        local event_error = nil
+        if self._error_is_terminal then
+          event_error = self:_extract_error(stdout_text, stderr_text)
+        end
+        if event_error then
+          flush_display_pending()
+          finish("failed", event_error)
+          logger:error(
+            self:_get_provider_name() .. " reported an error",
+            "error",
+            event_error
+          )
+          return
+        end
+
         vim.schedule(function()
           local ok, res = self:_retrieve_response(context)
           if ok and res ~= nil and vim.trim(res) ~= "" then
@@ -285,7 +316,6 @@ function BaseProvider:make_request(query, context, observer)
           --- fallback: some agents never write the temp file (permission
           --- denials, cwd outside the project root, or they answer in text
           --- instead).  the final text response is on stdout, so try that.
-          local stdout_text = table.concat(stdout_chunks, "\n")
           local extracted = self:_extract_response(stdout_text)
           if extracted and vim.trim(extracted) ~= "" then
             logger:debug("retrieve_results: using stdout fallback")
@@ -293,7 +323,7 @@ function BaseProvider:make_request(query, context, observer)
             return
           end
 
-          local err = self:_extract_error(stdout_text)
+          local err = self:_extract_error(stdout_text, stderr_text)
           if err then
             finish("failed", err)
             return

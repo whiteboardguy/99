@@ -38,7 +38,7 @@ Referenced content is automatically resolved and injected into the AI context. R
 | `CursorAgentProvider` | `cursor-agent` | `sonnet-4.5` |
 | `KiroProvider` | `kiro-cli` | `claude-sonnet-4.5` |
 | `GeminiCLIProvider` | `gemini` | `auto` |
-| `PiProvider` | `pi` | `inclusionai/ling-3.0-flash-fin:free` |
+| `PiProvider` | `pi` | resolved from pi's settings (`defaultProvider`/`defaultModel`), the first `models.json` model, or pi's own default |
 
 ```lua
 _99.setup({
