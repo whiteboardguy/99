@@ -54,6 +54,66 @@ describe("in_flight window", function()
     eq(0, #Window.active_windows)
   end)
 
+  it(
+    "status strip does not kill capture opened while request running",
+    function()
+      local provider = test_utils.test_setup(content, 2, 4)
+      local state = _99.__get_state()
+      local context = Prompt.search(state)
+
+      context:start_request()
+      vim.wait(500, function()
+        return #Window.active_windows >= 1
+      end)
+      eq(1, state.tracking:active_count())
+
+      local calls = {}
+      local cap = Window.capture_input("Prompt", {
+        cb = function(success, result)
+          table.insert(calls, { success, result })
+        end,
+        keymap = {},
+      })
+
+      --- wait well past status poll/throbber ticks; old code recreated
+      --- status strip here and clear_active_popups killed capture
+      vim.wait(200, function()
+        return false
+      end)
+      eq(true, Window.valid(cap))
+      eq(true, Window.has_capture_window())
+
+      --- direct status creation must not kill capture either
+      Window.status_window()
+      vim.wait(200, function()
+        return false
+      end)
+      eq(true, Window.valid(cap))
+
+      --- q cancels exactly once
+      vim.api.nvim_set_current_win(cap.win_id)
+      vim.api.nvim_feedkeys("q", "x", false)
+      vim.wait(500, function()
+        return #calls == 1
+      end)
+      eq(1, #calls)
+      eq({ false, "" }, calls[1])
+      eq(false, Window.has_capture_window())
+
+      --- status strip returns while original request still running
+      vim.wait(500, function()
+        return #Window.active_windows >= 1
+      end)
+      eq(1, #Window.active_windows)
+
+      provider:resolve("success", "results are in")
+      vim.wait(500, function()
+        return #Window.active_windows == 0
+      end)
+      eq(0, #Window.active_windows)
+    end
+  )
+
   it("enable false == do not show in flight", function()
     local provider = test_utils.test_setup(content, 2, 4, "lua", {
       in_flight_options = { enable = false },

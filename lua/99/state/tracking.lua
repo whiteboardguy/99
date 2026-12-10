@@ -20,6 +20,7 @@ local Prompt = require("99.prompt")
 --- @field history _99.Prompt[]
 --- @field id_to_request table<number, _99.Prompt>
 --- @field active_set table<number, _99.Prompt>
+--- @field listeners fun(): nil[]
 --- @field setup fun(opts: _99.State.Tracking.Config.Options): nil
 local Tracking = {}
 Tracking.__index = Tracking
@@ -34,6 +35,7 @@ function Tracking.new(_99, previous_state)
   tracking.id_to_request = {}
   --- @type table<number, _99.Prompt>
   tracking.active_set = {}
+  tracking.listeners = {}
 
   if not previous_state then
     return tracking
@@ -48,6 +50,36 @@ function Tracking.new(_99, previous_state)
   return tracking
 end
 
+function Tracking:_notify()
+  local copy = {}
+  for i, fn in ipairs(self.listeners or {}) do
+    copy[i] = fn
+  end
+  for _, fn in ipairs(copy) do
+    pcall(fn)
+  end
+end
+
+--- @param fn fun(): nil
+--- @return fun(): nil unsubscribe
+function Tracking:on_change(fn)
+  self.listeners = self.listeners or {}
+  table.insert(self.listeners, fn)
+  local active = true
+  return function()
+    if not active then
+      return
+    end
+    active = false
+    for i, existing in ipairs(self.listeners) do
+      if existing == fn then
+        table.remove(self.listeners, i)
+        break
+      end
+    end
+  end
+end
+
 --- @param context _99.Prompt
 function Tracking:track(context)
   assert(context:valid(), "context is not valid")
@@ -56,11 +88,13 @@ function Tracking:track(context)
   if context.state == "requesting" then
     self.active_set[context.xid] = context
   end
+  self:_notify()
 end
 
 --- @param context _99.Prompt
 function Tracking:complete(context)
   self.active_set[context.xid] = nil
+  self:_notify()
 end
 
 --- @return number

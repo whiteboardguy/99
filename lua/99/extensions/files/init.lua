@@ -11,6 +11,7 @@ local M = {}
 --- @field path string  -- Relative path from project root
 --- @field name string  -- Filename
 --- @field absolute_path string  -- Full absolute path
+--- @field searchable string?  -- precomputed lowercased "name path" for matching
 
 local cache = {
   files = {},
@@ -91,6 +92,7 @@ local function rebuild_index()
   cache.by_path = {}
   cache.by_name = {}
   for _, file in ipairs(cache.files) do
+    file.searchable = (file.name .. " " .. file.path):lower()
     cache.by_path[file.path] = file
     cache.by_path[file.absolute_path] = file
     local by_name = cache.by_name[file.name]
@@ -291,6 +293,10 @@ end
 --- @return _99.Files.File[]
 function M.get_files()
   if #cache.files == 0 then
+    --- async warm in flight: avoid blocking UI on sync git scan
+    if cache.warming then
+      return cache.files
+    end
     return M.discover_files()
   end
   return cache.files
@@ -316,7 +322,8 @@ function M.find_matches(query, limit)
   local matches = {}
 
   for _, file in ipairs(files) do
-    local searchable = (file.name .. " " .. file.path):lower()
+    local searchable = file.searchable
+      or (file.name .. " " .. file.path):lower()
     local match_pos = 1
     local matched = true
     for i = 1, #query do

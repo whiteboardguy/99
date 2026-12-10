@@ -115,6 +115,9 @@ function Throbber:_run()
 end
 
 function Throbber:start()
+  if self.state == "throbbing" or self.state == "cooldown" then
+    return
+  end
   self.start_time = time.now()
   self.section_time = self.opts.throb_time
   self.state = "throbbing"

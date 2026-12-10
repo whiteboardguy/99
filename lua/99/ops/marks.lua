@@ -48,9 +48,17 @@ end
 
 --- @return boolean
 function Mark:is_valid()
-  local pos =
-    vim.api.nvim_buf_get_extmark_by_id(self.buffer, self.nsid, self.id, {})
-  return #pos > 0
+  if not vim.api.nvim_buf_is_valid(self.buffer) then
+    return false
+  end
+  local ok, pos = pcall(
+    vim.api.nvim_buf_get_extmark_by_id,
+    self.buffer,
+    self.nsid,
+    self.id,
+    {}
+  )
+  return ok and #pos > 0
 end
 
 --- @param buffer number
@@ -121,8 +129,13 @@ end
 
 --- @param lines string[]
 function Mark:set_virtual_text(lines)
+  if not self:is_valid() then
+    return
+  end
   local pos = vim.api.nvim_buf_get_extmark_by_id(self.buffer, nsid, self.id, {})
-  assert(#pos > 0, "extmark is broken.  it does not exist")
+  if #pos == 0 then
+    return
+  end
   local row, col = pos[1], pos[2]
 
   local formatted_lines = {}
@@ -147,7 +160,9 @@ function Mark:set_text_at_mark(text)
 end
 
 function Mark:delete()
-  vim.api.nvim_buf_del_extmark(self.buffer, nsid, self.id)
+  if vim.api.nvim_buf_is_valid(self.buffer) then
+    pcall(vim.api.nvim_buf_del_extmark, self.buffer, nsid, self.id)
+  end
 end
 
 return Mark

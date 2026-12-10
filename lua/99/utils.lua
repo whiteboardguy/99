@@ -131,12 +131,15 @@ function M.write_file_json_safe(obj, path)
   end
 
   local obj_str
-  ok, obj_str = pcall(vim.json.encode, obj)
-  if not ok then
+  local enc_ok, enc_result = pcall(vim.json.encode, obj)
+  if not enc_ok then
+    pcall(fh.close, fh)
     return
   end
+  obj_str = enc_result
 
   pcall(fh.write, fh, obj_str)
+  pcall(fh.close, fh)
 end
 
 return M

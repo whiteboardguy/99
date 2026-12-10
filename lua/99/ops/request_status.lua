@@ -76,6 +76,9 @@ function RequestStatus:push(line)
 end
 
 function RequestStatus:start()
+  if self.running then
+    return
+  end
   local function update_spinner()
     if not self.running then
       return

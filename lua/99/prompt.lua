@@ -130,6 +130,9 @@ function Prompt.deserialize(_99, data)
     state = "success",
 
     xid = get_id(),
+    marks = {},
+    clean_ups = {},
+    agent_context = {},
   }, Prompt)
   assert(prompt:valid(), "prompt is not valid from data")
   return prompt
@@ -404,10 +407,10 @@ end
 
 function Prompt:stop()
   self:cancel()
-  self:clear_marks()
+  pcall(self.clear_marks, self)
 
-  for _, cb in ipairs(self.clean_ups) do
-    cb()
+  for _, cb in ipairs(self.clean_ups or {}) do
+    pcall(cb)
   end
 end
 
@@ -537,8 +540,8 @@ function Prompt:finalize()
 end
 
 function Prompt:clear_marks()
-  for _, mark in pairs(self.marks) do
-    mark:delete()
+  for _, mark in pairs(self.marks or {}) do
+    pcall(mark.delete, mark)
   end
 end
 

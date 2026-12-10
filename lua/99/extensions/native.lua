@@ -97,6 +97,9 @@ local function setup_completion_autocmd(buf)
     buffer = buf,
     callback = function()
       timer:stop()
+      pcall(function()
+        timer:close()
+      end)
       pcall(vim.api.nvim_del_augroup_by_id, group)
     end,
   })

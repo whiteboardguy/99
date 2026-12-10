@@ -33,7 +33,9 @@ local buf_valid = vim.api.nvim_buf_is_valid
 --- @field config _99.window.Config
 --- @field win_id number
 --- @field buf_id number
---- @field type "capture_input" | "status"
+--- @field type "capture_input" | "status" | "legend" | "ephemeral" | nil
+--- @field legend _99.window.Window?
+--- @field finish? fun(success: boolean, result: string): nil
 
 --- @class _99.window.SplitWindow
 --- @field win number
@@ -141,8 +143,9 @@ end
 --- @param config _99.window.Config
 --- @param title string
 --- @param enter boolean
+--- @param win_type _99.window.Window["type"]?
 --- @return _99.window.Window
-local function create_floating_window(config, title, enter)
+local function create_floating_window(config, title, enter, win_type)
   local buf_id = vim.api.nvim_create_buf(false, true)
   local win_id =
     vim.api.nvim_open_win(buf_id, enter, full_config(config, title))
@@ -150,6 +153,7 @@ local function create_floating_window(config, title, enter)
     config = config,
     win_id = win_id,
     buf_id = buf_id,
+    type = win_type,
   }
   vim.wo[win_id].wrap = true
 
@@ -176,9 +180,10 @@ end
 --- @param error_text string
 --- @return _99.window.Window
 function M.display_error(error_text)
+  M.close_by_types({ "ephemeral" })
   local config = create_centered_window()
   config.height = math.min(config.height, 10)
-  local window = create_floating_window(config, " 99 ", true)
+  local window = create_floating_window(config, " 99 ", true, "ephemeral")
   local lines = ensure_no_new_lines(vim.split(error_text, "\n"))
 
   vim.api.nvim_buf_set_lines(window.buf_id, 0, -1, false, lines)
@@ -199,7 +204,61 @@ end
 --- @param window _99.window.Window
 --- @return boolean
 function M.valid(window)
+  if window == nil then
+    return false
+  end
   return win_valid(window.win_id) and buf_valid(window.buf_id)
+end
+
+--- Close only windows whose type is listed.  Stale (invalid) entries of
+--- those types are pruned too.  This is the typed replacement for the old
+--- global clear which let status strip kill capture input and vice versa.
+--- @param types string[]
+function M.close_by_types(types)
+  local wanted = {}
+  for _, t in ipairs(types) do
+    wanted[t] = true
+  end
+  for i = #M.active_windows, 1, -1 do
+    local window = M.active_windows[i]
+    if wanted[window.type] then
+      window_close(window)
+      table.remove(M.active_windows, i)
+    end
+  end
+end
+
+--- listeners notified when capture input opens/closes (status strip sync)
+--- @type fun(): nil[]
+local capture_listeners = {}
+
+local function notify_capture_listeners()
+  local copy = {}
+  for i, fn in ipairs(capture_listeners) do
+    copy[i] = fn
+  end
+  for _, fn in ipairs(copy) do
+    pcall(fn)
+  end
+end
+
+--- @param fn fun(): nil
+--- @return fun(): nil unsubscribe
+function M.add_capture_listener(fn)
+  table.insert(capture_listeners, fn)
+  local active = true
+  return function()
+    if not active then
+      return
+    end
+    active = false
+    for i, existing in ipairs(capture_listeners) do
+      if existing == fn then
+        table.remove(capture_listeners, i)
+        break
+      end
+    end
+  end
 end
 
 --- TODO: i dont like how the other interfaces have text being passed in
@@ -210,9 +269,13 @@ function M.display_full_screen_message(lines)
   --- i think it would be better to preserve the one that is already open
   --- but i just want this to work and then later... ohh much later, ill fix
   --- this basic nonsense
-  M.clear_active_popups()
-  local window =
-    create_floating_window(create_window_full_screen(), " 99 ", true)
+  M.close_by_types({ "ephemeral" })
+  local window = create_floating_window(
+    create_window_full_screen(),
+    " 99 ",
+    true,
+    "ephemeral"
+  )
   local display_lines = ensure_no_new_lines(lines)
   vim.api.nvim_buf_set_lines(window.buf_id, 0, -1, false, display_lines)
 end
@@ -220,17 +283,17 @@ end
 --- @return _99.window.Window
 --- @return _99.window.Config
 function M.create_centered_window()
-  M.clear_active_popups()
+  M.close_by_types({ "ephemeral" })
   local config = create_centered_window()
-  local window = create_floating_window(config, " 99 ", true)
+  local window = create_floating_window(config, " 99 ", true, "ephemeral")
   return window, config
 end
 
 --- @param message string[]
 function M.display_centered_message(message)
-  M.clear_active_popups()
+  M.close_by_types({ "ephemeral" })
   local config = create_centered_window()
-  local window = create_floating_window(config, " 99 ", true)
+  local window = create_floating_window(config, " 99 ", true, "ephemeral")
   local display_lines = ensure_no_new_lines(message)
 
   vim.api.nvim_buf_set_lines(window.buf_id, 0, -1, false, display_lines)
@@ -337,6 +400,9 @@ local function highlight_rules_found(win, rules, group)
     buffer = win.buf_id,
     callback = function()
       highlight_timer:stop()
+      pcall(function()
+        highlight_timer:close()
+      end)
     end,
   })
 end
@@ -345,6 +411,7 @@ end
 --- @class _99.window.CaptureInputOpts
 --- @field cb fun(success: boolean, result: string): nil
 --- @field on_load? fun(): nil
+--- @field on_close? fun(): nil
 --- @field content? string[]
 --- @field rules? _99.Agents.Rules
 --- @field keymap? _99.window.KeyMap
@@ -379,7 +446,7 @@ local function create_window_legend(win, keymap)
   keymap_config.height = keyoffset
   keymap_config.zindex = LEGEND
 
-  local keymap_win = create_floating_window(keymap_config, "", false)
+  local keymap_win = create_floating_window(keymap_config, "", false, "legend")
   vim.bo[keymap_win.buf_id].buftype = "nofile"
   vim.bo[keymap_win.buf_id].bufhidden = "wipe"
   vim.bo[keymap_win.buf_id].swapfile = false
@@ -435,39 +502,72 @@ local function create_window_legend(win, keymap)
 
   -- one for the border, one for the extra space, and then keymap count
   vim.wo[win.win_id].scrolloff = keyoffset + 2
+  return keymap_win
 end
 
 --- @param name string
 --- @param opts _99.window.CaptureInputOpts
 function M.capture_input(name, opts)
-  M.clear_active_popups()
+  M.close_by_types({ "capture_input", "legend", "ephemeral" })
 
   local config = create_centered_window()
-  local win =
-    create_floating_window(config, string.format(" 99 %s ", name), true)
-  win.type = "capture_input"
+  local win = create_floating_window(
+    config,
+    string.format(" 99 %s ", name),
+    true,
+    "capture_input"
+  )
 
   set_default_win_options(win, "99-prompt")
   vim.api.nvim_set_current_win(win.win_id)
 
   opts.keymap = opts.keymap or {}
   opts.keymap.q = "cancel"
-  create_window_legend(win, opts.keymap)
+  win.legend = create_window_legend(win, opts.keymap)
 
   local group = vim.api.nvim_create_augroup(
     "99_present_prompt_" .. win.buf_id,
     { clear = true }
   )
 
+  local finished = false
+  --- single close path for q / :w / WinClosed / BufUnload.  finished flag
+  --- set first: closing windows re-enters BufUnload/WinClosed synchronously.
+  --- @param success boolean
+  --- @param result string
+  local function finish(success, result)
+    if finished then
+      return
+    end
+    finished = true
+
+    if win.legend ~= nil then
+      M.close(win.legend)
+      win.legend = nil
+    end
+    M.close(win)
+    pcall(vim.api.nvim_del_augroup_by_id, group)
+
+    notify_capture_listeners()
+    if opts.on_close then
+      pcall(opts.on_close)
+    end
+    opts.cb(success, result)
+  end
+  win.finish = finish
+
   highlight_rules_found(win, opts.rules, group)
   vim.api.nvim_create_autocmd("BufLeave", {
     group = group,
     buffer = win.buf_id,
     callback = function()
+      if finished then
+        return
+      end
       if win_valid(win.win_id) then
         vim.api.nvim_set_current_win(win.win_id)
       else
-        M.clear_active_popups()
+        finish(false, "")
       end
     end,
   })
@@ -476,13 +576,12 @@ function M.capture_input(name, opts)
     group = group,
     buffer = win.buf_id,
     callback = function()
-      if not win_valid(win.win_id) then
+      if finished or not buf_valid(win.buf_id) then
         return
       end
       local lines = vim.api.nvim_buf_get_lines(win.buf_id, 0, -1, false)
       local result = table.concat(lines, "\n")
-      M.clear_active_popups()
-      opts.cb(true, result)
+      finish(true, result)
     end,
   })
 
@@ -490,10 +589,7 @@ function M.capture_input(name, opts)
     group = group,
     buffer = win.buf_id,
     callback = function()
-      if not win_valid(win.win_id) then
-        return
-      end
-      vim.api.nvim_del_augroup_by_id(group)
+      finish(false, "")
     end,
   })
 
@@ -501,17 +597,12 @@ function M.capture_input(name, opts)
     group = group,
     pattern = tostring(win.win_id),
     callback = function()
-      if not win_valid(win.win_id) then
-        return
-      end
-      M.clear_active_popups()
-      opts.cb(false, "")
+      finish(false, "")
     end,
   })
 
   vim.keymap.set("n", "q", function()
-    M.clear_active_popups()
-    opts.cb(false, "")
+    finish(false, "")
   end, { buffer = win.buf_id, nowait = true })
 
   if opts.on_load then
@@ -528,6 +619,7 @@ function M.capture_input(name, opts)
     )
   end
 
+  notify_capture_listeners()
   return win
 end
 
@@ -539,10 +631,9 @@ function M.capture_select_input(name, opts)
     content = opts.content,
     rules = opts.rules,
     keymap = opts.keymap,
+    on_close = opts.on_close,
     cb = function(success, result)
-      if not success then
-        opts.cb(false, result)
-      end
+      opts.cb(success, result)
     end,
     on_load = function()
       vim.bo[win.buf_id].modifiable = false
@@ -560,8 +651,9 @@ function M.capture_select_input(name, opts)
 
     local point = Point:from_cursor()
     local line = point:line(win.buf_id)
-    M.clear_active_popups()
-    opts.cb(true, line or "")
+    if win.finish then
+      win.finish(true, line or "")
+    end
   end, { buffer = win.buf_id, nowait = true })
 end
 
@@ -577,10 +669,9 @@ end
 ---
 --- @return _99.window.Window
 function M.status_window()
-  M.clear_active_popups()
+  M.close_by_types({ "status" })
   local config = create_transparent_top_right_config(100)
-  local window = create_floating_window(config, nil, false)
-  window.type = "status"
+  local window = create_floating_window(config, nil, false, "status")
   return window
 end
 
@@ -649,6 +740,9 @@ end
 --- @param win _99.window.Window
 --- @return boolean
 function M.is_active_window(win)
+  if win == nil then
+    return false
+  end
   for _, active_win in ipairs(M.active_windows) do
     if active_win.win_id == win.win_id then
       return true
@@ -659,10 +753,12 @@ end
 
 --- @param win _99.window.Window
 function M.close(win)
-  if not M.valid(win) then
+  if win == nil then
     return
   end
-  window_close(win)
+  if M.valid(win) then
+    window_close(win)
+  end
   for i, active_win in ipairs(M.active_windows) do
     if active_win.win_id == win.win_id then
       table.remove(M.active_windows, i)
