@@ -97,6 +97,25 @@ function Tracking:complete(context)
   self:_notify()
 end
 
+--- most recent failed/cancelled prompt text for an operation, for
+--- prefilling the next capture so retries do not need retyping
+--- @param operation _99.Prompt.Operation
+--- @return string?
+function Tracking:last_failed_prompt(operation)
+  for i = #self.history, 1, -1 do
+    local entry = self.history[i]
+    if
+      entry.operation == operation
+      and (entry.state == "failed" or entry.state == "cancelled")
+      and entry.user_prompt ~= nil
+      and entry.user_prompt ~= ""
+    then
+      return entry.user_prompt
+    end
+  end
+  return nil
+end
+
 --- @return number
 function Tracking:completed()
   local count = 0

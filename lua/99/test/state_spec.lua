@@ -43,6 +43,24 @@ describe("state", function()
     eq(true, state:active())
   end)
 
+  it("prefills capture with last failed prompt for operation", function()
+    test_utils.create_file({ "hello" }, "lua", 1, 0)
+
+    _99.search({ additional_prompt = "retry me please" })
+    provider:resolve("failed", "boom")
+
+    _99.search()
+    local cap = nil
+    for _, w in ipairs(Window.active_windows) do
+      if w.type == "capture_input" then
+        cap = w
+      end
+    end
+    assert.is_not_nil(cap)
+    local lines = vim.api.nvim_buf_get_lines(cap.buf_id, 0, -1, false)
+    eq("retry me please", lines[1])
+  end)
+
   it("is active when quickfix window is open", function()
     local state = _99.__get_state()
     local buffer = test_utils.create_file({ "hello" }, "lua", 1, 0)

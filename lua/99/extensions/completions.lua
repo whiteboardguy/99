@@ -2,7 +2,7 @@
 --- @class _99.CompletionProvider
 --- @field trigger string
 --- @field name string
---- @field get_items fun(): CompletionItem[]
+--- @field get_items fun(query?: string): CompletionItem[]
 --- @field is_valid fun(token: string): boolean
 --- @field resolve fun(token: string): string|nil
 
@@ -71,11 +71,12 @@ function M.parse(prompt_text)
 end
 
 --- @param trigger_char string
+--- @param query string?
 --- @return CompletionItem[]
-function M.get_completions(trigger_char)
+function M.get_completions(trigger_char, query)
   for _, provider in ipairs(providers) do
     if provider.trigger == trigger_char then
-      return provider.get_items()
+      return provider.get_items(query)
     end
   end
   return {}

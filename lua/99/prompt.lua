@@ -69,6 +69,7 @@ local filetype_map = {
 --- @field logger _99.Logger
 --- @field xid number
 --- @field clean_ups (fun(): nil)[]
+--- @field _stopped boolean?
 --- @field _99 _99.State
 ---@diagnostic disable-next-line: undefined-doc-name
 --- @field _proc vim.SystemObj?
@@ -263,6 +264,15 @@ function Prompt:_observer(obs)
       end
     end,
     on_complete = function(status, res)
+      --- terminal states never regress: a late success arriving after
+      --- cancel must not resurrect the request or apply its result
+      if self.state == "success" or self.state == "failed" then
+        return
+      end
+      if self:is_cancelled() then
+        status = "cancelled"
+        res = ""
+      end
       self.state = status
       self._99.tracking:complete(self)
       if obs then
@@ -406,6 +416,10 @@ function Prompt:qfix_data()
 end
 
 function Prompt:stop()
+  if self._stopped then
+    return
+  end
+  self._stopped = true
   self:cancel()
   pcall(self.clear_marks, self)
 
@@ -435,9 +449,16 @@ end
 
 --- @param refs _99.Reference[]
 function Prompt:add_references(refs)
+  local seen = {}
   for _, ref in ipairs(refs) do
-    self.logger:debug("adding reference to context")
-    table.insert(self.agent_context, ref.content)
+    local duplicate = ref.content ~= nil and seen[ref.content] == true
+    if not duplicate then
+      if ref.content ~= nil then
+        seen[ref.content] = true
+      end
+      self.logger:debug("adding reference to context")
+      table.insert(self.agent_context, ref.content)
+    end
   end
 end
 

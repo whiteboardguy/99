@@ -222,8 +222,11 @@ function M.close_by_types(types)
   for i = #M.active_windows, 1, -1 do
     local window = M.active_windows[i]
     if wanted[window.type] then
-      window_close(window)
+      --- remove before close: closing re-enters via WinClosed/finish,
+      --- which mutates active_windows; removing after would delete
+      --- a different entry and leave a zombie untracked window
       table.remove(M.active_windows, i)
+      window_close(window)
     end
   end
 end
@@ -330,6 +333,9 @@ local function highlight_rules_found(win, rules, group)
 
     local lines = vim.api.nvim_buf_get_lines(win.buf_id, 0, -1, false)
     local buffer_text = table.concat(lines, "\n")
+    if not buffer_text:find("#", 1, true) then
+      return
+    end
     local rules_and_names = Agents.by_name(rules, buffer_text)
     local found_rules = rules_and_names.rules
     if not found_rules or vim.tbl_isempty(found_rules) then
@@ -658,10 +664,11 @@ function M.capture_select_input(name, opts)
 end
 
 function M.clear_active_popups()
-  for _, window in ipairs(M.active_windows) do
+  local windows = M.active_windows
+  M.active_windows = {}
+  for _, window in ipairs(windows) do
     window_close(window)
   end
-  M.active_windows = {}
 end
 
 --- Single-line, borderless status strip in the top right.  The caller feeds
@@ -756,14 +763,14 @@ function M.close(win)
   if win == nil then
     return
   end
-  if M.valid(win) then
-    window_close(win)
-  end
   for i, active_win in ipairs(M.active_windows) do
     if active_win.win_id == win.win_id then
       table.remove(M.active_windows, i)
       break
     end
+  end
+  if M.valid(win) then
+    window_close(win)
   end
 end
 

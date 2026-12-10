@@ -61,7 +61,7 @@ function M.head(file, count)
     return ""
   end
 
-  local data = vim.uv.fs_read(fd, stat.size, 0)
+  local data = vim.uv.fs_read(fd, math.min(stat.size, 1024), 0)
   vim.uv.fs_close(fd)
 
   if not data then

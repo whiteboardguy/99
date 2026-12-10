@@ -127,25 +127,45 @@ function M.get_rule_content(rule)
   return string.format("<%s>\n%s\n</%s>", rule.name, content, rule.name)
 end
 
+--- subsequence match, case-insensitive: "rfrsh" matches "refresh"
+--- @param name string
+--- @param query string
+--- @return boolean
+local function fuzzy_match(name, query)
+  local haystack = name:lower()
+  local pos = 1
+  local needle = query:lower()
+  for i = 1, #needle do
+    local found = haystack:find(needle:sub(i, i), pos, true)
+    if not found then
+      return false
+    end
+    pos = found + 1
+  end
+  return true
+end
+
 --- @param _99 _99.State
 --- @return _99.CompletionProvider
 function M.completion_provider(_99)
   return {
     trigger = "#",
     name = "rules",
-    get_items = function()
+    get_items = function(query)
       local agent_rules = M.rules_to_items(_99.rules)
       local items = {}
       for _, rule in ipairs(agent_rules) do
-        local docs = helpers.head(rule.absolute_path or rule.path)
-        table.insert(items, {
-          label = rule.name,
-          insertText = "#" .. rule.path,
-          filterText = "#" .. rule.name,
-          kind = 12, -- LSP CompletionItemKind.Value
-          documentation = { kind = "markdown", value = docs },
-          detail = "Rule: " .. rule.path,
-        })
+        if query == nil or query == "" or fuzzy_match(rule.name, query) then
+          local docs = helpers.head(rule.absolute_path or rule.path)
+          table.insert(items, {
+            label = rule.name,
+            insertText = "#" .. rule.path,
+            filterText = "#" .. rule.name,
+            kind = 12, -- LSP CompletionItemKind.Value
+            documentation = { kind = "markdown", value = docs },
+            detail = "Rule: " .. rule.path,
+          })
+        end
       end
       return items
     end,

@@ -152,6 +152,11 @@ function BaseProvider:make_request(query, context, observer)
   --- every terminal path funnels through here exactly once, so remote
   --- resources are released on success, failure, and cancellation alike
   local finish = once(function(status, text)
+    if context:is_cancelled() then
+      status = "cancelled"
+      text = ""
+    end
+    logger:debug("request finished", "status", status)
     observer.on_complete(status, text)
     self:_after_request(context, logger)
   end)
@@ -185,7 +190,6 @@ function BaseProvider:make_request(query, context, observer)
 
     --- @param data string | nil
     local function handle_stdout(data)
-      logger:debug("stdout", "data", data)
       if context:is_cancelled() then
         finish("cancelled", "")
         return
@@ -222,7 +226,6 @@ function BaseProvider:make_request(query, context, observer)
           end
         end),
         stderr = vim.schedule_wrap(function(err, data)
-          logger:debug("stderr", "data", data)
           if context:is_cancelled() then
             finish("cancelled", "")
             return

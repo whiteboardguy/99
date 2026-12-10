@@ -433,8 +433,8 @@ function M.completion_provider()
   return {
     trigger = "@",
     name = "files",
-    get_items = function()
-      local files = M.find_matches("", config.max_completion_items)
+    get_items = function(query)
+      local files = M.find_matches(query or "", config.max_completion_items)
       local items = {}
       for _, file in ipairs(files) do
         table.insert(items, {

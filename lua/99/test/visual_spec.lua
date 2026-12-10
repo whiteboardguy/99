@@ -143,6 +143,23 @@ describe("visual", function()
     eq(content, r(buffer))
   end)
 
+  it("should not apply late success arriving after cancel", function()
+    local p, buffer, range = setup(content, 2, 1, 2, 23)
+    local state = _99.__get_state()
+    local context = Prompt.visual(state)
+
+    visual_call_with_range(context, range)
+    context:cancel()
+    eq("cancelled", context.state)
+
+    --- bypass TestProvider:resolve cancel conversion, deliver raw success
+    p.request.observer.on_complete("success", "    return 'late!'")
+    test_utils.next_frame()
+
+    eq("cancelled", context.state)
+    eq(content, r(buffer))
+  end)
+
   it("should handle error cases with graceful failures", function()
     local p, buffer, range = setup(content, 2, 1, 2, 23)
     local state = _99.__get_state()

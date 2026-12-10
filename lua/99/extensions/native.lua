@@ -80,7 +80,8 @@ local function setup_completion_autocmd(buf)
             return
           end
 
-          local items = Completions.get_completions(trigger)
+          local query = before:sub(start_col + #trigger)
+          local items = Completions.get_completions(trigger, query)
           if #items == 0 then
             return
           end

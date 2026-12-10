@@ -51,6 +51,31 @@ local function get_source(completion)
   end
 end
 
+local captured_cwd
+
+local function capture_project_root()
+  local cwd = vim.fn.getcwd()
+  --- unchanged cwd: keep warm cache instead of clearing + rescanning
+  if captured_cwd == cwd and Files.get_project_root() ~= "" then
+    return
+  end
+  captured_cwd = cwd
+  local git_root = vim.fs.root(cwd, ".git")
+  Files.set_project_root(git_root or cwd)
+  --- warm the file cache in the background so the first `@` completion
+  --- does not block the UI with a synchronous git scan
+  Files.warm()
+  local group = vim.api.nvim_create_augroup("99_project_root", {
+    clear = true,
+  })
+  vim.api.nvim_create_autocmd("DirChanged", {
+    group = group,
+    callback = function()
+      capture_project_root()
+    end,
+  })
+end
+
 return {
   --- @param _99 _99.State
   init = function(_99)
@@ -61,14 +86,7 @@ return {
     source.init(_99)
   end,
 
-  capture_project_root = function()
-    local cwd = vim.fn.getcwd()
-    local git_root = vim.fs.root(cwd, ".git")
-    Files.set_project_root(git_root or cwd)
-    --- warm the file cache in the background so the first `@` completion
-    --- does not block the UI with a synchronous git scan
-    Files.warm()
-  end,
+  capture_project_root = capture_project_root,
 
   --- @param _99 _99.State
   setup_buffer = function(_99)

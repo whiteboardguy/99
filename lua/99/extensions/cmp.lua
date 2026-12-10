@@ -36,10 +36,13 @@ function CmpSource.complete(_, params, callback)
 
   -- Find which trigger is active
   local trigger = nil
+  local query = ""
   for _, char in ipairs(Completions.get_trigger_characters()) do
-    local pattern = Completions.escape_pattern(char) .. "%S*$"
-    if before:match(pattern) then
+    local pattern = Completions.escape_pattern(char) .. "(%S*)$"
+    local matched = before:match(pattern)
+    if matched ~= nil then
       trigger = char
+      query = matched
       break
     end
   end
@@ -49,7 +52,7 @@ function CmpSource.complete(_, params, callback)
     return
   end
 
-  local items = Completions.get_completions(trigger)
+  local items = Completions.get_completions(trigger, query)
   callback({ items = items, isIncomplete = false })
 end
 

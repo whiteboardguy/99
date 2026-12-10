@@ -72,6 +72,24 @@ describe("completions", function()
     eq("#debug", items[1].insertText)
   end)
 
+  it("get_completions passes query to provider", function()
+    Completions.register({
+      trigger = "?",
+      name = "query-echo",
+      get_items = function(query)
+        return { { label = query or "" } }
+      end,
+      is_valid = function()
+        return true
+      end,
+      resolve = function()
+        return ""
+      end,
+    })
+
+    eq("abc", Completions.get_completions("?", "abc")[1].label)
+  end)
+
   it("get_completions returns empty for unknown trigger", function()
     Completions.register(mock_provider("#", "rules", {}))
     eq({}, Completions.get_completions("@"))

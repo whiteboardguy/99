@@ -77,4 +77,21 @@ describe("tracking", function()
     eq("second success", successful[2].user_prompt)
     eq("first success", successful[3].user_prompt)
   end)
+
+  it("last_failed_prompt returns newest failed prompt per operation", function()
+    local provider = test_utils.TestProvider.new()
+    _99.setup(test_utils.get_test_setup_options({
+      in_flight_options = { enable = false },
+    }, provider))
+    test_utils.create_file({ "local value = 1" }, "lua", 1, 0)
+
+    run(provider, "search", "failed", "retry this search")
+    run(provider, "search", "success", "later success")
+    run(provider, "vibe", "failed", "retry this vibe")
+
+    local tracking = _99.__get_state().tracking
+    eq("retry this search", tracking:last_failed_prompt("search"))
+    eq("retry this vibe", tracking:last_failed_prompt("vibe"))
+    eq(nil, tracking:last_failed_prompt("tutorial"))
+  end)
 end)

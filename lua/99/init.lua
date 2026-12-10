@@ -72,6 +72,9 @@ end
 --- @type _99.State
 local _99_state
 
+--- @type _99.StatusWindow?
+local _status_window
+
 --- @alias _99.TraceID number
 
 --- @class _99
@@ -229,6 +232,16 @@ local _99 = {
   FATAL = Level.FATAL,
 }
 
+--- @param context _99.Prompt
+--- @return string[]?
+local function prefill_for(context)
+  local last = _99_state.tracking:last_failed_prompt(context.operation)
+  if last ~= nil then
+    return vim.split(last, "\n")
+  end
+  return nil
+end
+
 --- @param cb fun(context: _99.Prompt, o: _99.ops.Opts?): nil
 --- @param name string
 --- @param context _99.Prompt
@@ -332,7 +345,7 @@ function _99.vibe(opts)
     context.user_prompt = o.additional_prompt
     ops.vibe(context, o)
   else
-    capture_prompt(ops.vibe, "Vibe", context, o)
+    capture_prompt(ops.vibe, "Vibe", context, o, prefill_for(context))
   end
   return context.xid
 end
@@ -346,7 +359,7 @@ function _99.search(opts)
     context.user_prompt = o.additional_prompt
     ops.search(context, o)
   else
-    capture_prompt(ops.search, "Search", context, o)
+    capture_prompt(ops.search, "Search", context, o, prefill_for(context))
   end
   return context.xid
 end
@@ -359,7 +372,13 @@ function _99.tutorial(opts)
     context.user_prompt = opts.additional_prompt
     ops.tutorial(context, opts)
   else
-    capture_prompt(ops.tutorial, "Tutorial", context, opts)
+    capture_prompt(
+      ops.tutorial,
+      "Tutorial",
+      context,
+      opts,
+      prefill_for(context)
+    )
   end
 end
 
@@ -375,7 +394,13 @@ function _99.visual(opts)
     context.user_prompt = opts.additional_prompt
     ops.over_range(context, opts)
   else
-    capture_prompt(ops.over_range, "Visual", context, opts)
+    capture_prompt(
+      ops.over_range,
+      "Visual",
+      context,
+      opts,
+      prefill_for(context)
+    )
   end
   return context.xid
 end
@@ -446,7 +471,11 @@ function _99.setup(opts)
     crules[i] = str
   end
 
+  local leave_group = vim.api.nvim_create_augroup("99_setup_leave", {
+    clear = true,
+  })
   vim.api.nvim_create_autocmd("VimLeavePre", {
+    group = leave_group,
     callback = function()
       _99.stop_all_requests()
       _99_state:sync()
@@ -501,7 +530,11 @@ function _99.setup(opts)
   Extensions.init(_99_state)
   Extensions.capture_project_root()
 
+  if _status_window ~= nil and _status_window.state == "running" then
+    _status_window:stop()
+  end
   local sw = StatusWindow.new(_99_state, opts.in_flight_options)
+  _status_window = sw
   sw:start()
 end
 

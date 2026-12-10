@@ -87,6 +87,31 @@ describe("Window", function()
     eq(before.height, after.height)
   end)
 
+  it("typed closes do not zombie untracked windows", function()
+    local status = Window.status_window()
+    local cap1 = Window.capture_input("Prompt", {
+      cb = function() end,
+      keymap = {},
+    })
+    eq(true, Window.valid(status))
+
+    local cap2 = Window.capture_input("Prompt", {
+      cb = function() end,
+      keymap = {},
+    })
+    eq(false, Window.valid(cap1))
+
+    --- status survived capture.replace and stays tracked
+    eq(true, Window.valid(status))
+    eq(true, Window.is_active_window(status))
+    eq(true, Window.valid(cap2))
+
+    Window.close_by_types({ "status" })
+    eq(false, Window.valid(status))
+    eq(false, Window.is_active_window(status))
+    eq(true, Window.valid(cap2))
+  end)
+
   it("renders the status strip as a single borderless line", function()
     local win = Window.status_window()
     Window.set_status_text(win, "⠋ 2 · search visual")

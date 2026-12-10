@@ -1,6 +1,7 @@
 -- luacheck: globals describe it assert before_each after_each
 ---@diagnostic disable: undefined-field, duplicate-set-field
 local Logger = require("99.logger.logger")
+local Levels = require("99.logger.level")
 local time = require("99.time")
 local eq = assert.are.same
 
@@ -93,5 +94,19 @@ describe("Logger", function()
         { level = "WARN", id = 69, msg = "warn log" },
       },
     }, l(Logger.logs()))
+  end)
+
+  it("path without type implies file sink", function()
+    local path = vim.fn.tempname()
+    Logger:configure({ level = Levels.INFO, path = path })
+    Logger:set_id(4242):info("hello file sink")
+    Logger:flush()
+
+    local lines = vim.fn.readfile(path)
+    eq(1, #lines)
+    eq("hello file sink", vim.json.decode(lines[1]).msg)
+
+    Logger:configure({ level = Levels.DEBUG, type = "void" })
+    os.remove(path)
   end)
 end)

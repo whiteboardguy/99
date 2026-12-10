@@ -217,7 +217,7 @@ function Logger:configure(opts)
 
   if opts.type == "print" then
     self:print_sink()
-  elseif opts.type == "file" then
+  elseif opts.type == "file" or (opts.type == nil and opts.path ~= nil) then
     assert(
       opts.path,
       "if you choose file for logger, you must have a path specified"

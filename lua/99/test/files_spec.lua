@@ -1,5 +1,6 @@
 -- luacheck: globals describe it assert before_each after_each
 ---@diagnostic disable: undefined-field, need-check-nil
+local Extensions = require("99.extensions")
 local Files = require("99.extensions.files")
 local eq = assert.are.same
 
@@ -152,6 +153,38 @@ describe("files", function()
       eq("markdown", refresh_item.documentation.kind)
     end
   )
+
+  it("completion_provider get_items filters by query", function()
+    Files.discover_files()
+    local provider = Files.completion_provider()
+
+    local items = provider.get_items("rfrsh")
+    assert.is_true(#items > 0)
+    for _, item in ipairs(items) do
+      assert.is_true(
+        item.insertText:find("refresh", 1, true) ~= nil,
+        "unexpected item for query rfrsh: " .. item.insertText
+      )
+    end
+  end)
+
+  it("capture_project_root keeps cache when cwd unchanged", function()
+    Extensions.capture_project_root()
+    Files.discover_files()
+    local before = Files.get_files()
+
+    Extensions.capture_project_root()
+    eq(before, Files.get_files())
+
+    --- drain async warm started by first capture so later tests in this
+    --- file do not resolve against an in-flight (empty) warming cache:
+    --- clear cache (same root, warm result still accepted), then poll
+    --- until warming finishes and repopulates
+    Files.set_project_root(vim.uv.cwd())
+    vim.wait(2000, function()
+      return #Files.get_files() > 0
+    end)
+  end)
 
   it(
     "completion_provider resolve wraps content in code fence with extension",
